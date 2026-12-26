@@ -498,7 +498,7 @@ export class GaltonRenderer {
     const maxBinH = BOARD.wallBottom - BOARD.binTopY - 6;
 
     // Calibrated stack height in pixels per bead inside the 19.7px-wide channels
-    const pxPerBead = 1.22;
+    const pxPerBead = 1.1;
     const sigmaBins = 1.98;
     const peakDensity = 1 / (sigmaBins * Math.sqrt(2 * Math.PI));
     const expectedPeakH = Math.min(maxBinH * 0.94, beadCount * peakDensity * pxPerBead);

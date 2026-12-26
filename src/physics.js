@@ -176,23 +176,23 @@ export class GaltonPhysics {
       }
     }
 
-    // 2. Upper funnel walls (guide beads from top reservoir into central neck)
+    // 2. Upper funnel walls (extended slightly past outer walls to seal corners)
     const neckL = cx - BOARD.neckHalfWidth;
     const neckR = cx + BOARD.neckHalfWidth;
     const wallR = 2.0;
 
     // Upper left & right funnel chutes
     this.segments.push({
-      x1: BOARD.wallLeft,
-      y1: BOARD.funnelWallStartY,
+      x1: BOARD.wallLeft - 4,
+      y1: BOARD.funnelWallStartY - 2,
       x2: neckL,
       y2: BOARD.neckTopY,
       r: wallR,
       kind: "funnel",
     });
     this.segments.push({
-      x1: BOARD.wallRight,
-      y1: BOARD.funnelWallStartY,
+      x1: BOARD.wallRight + 4,
+      y1: BOARD.funnelWallStartY - 2,
       x2: neckR,
       y2: BOARD.neckTopY,
       r: wallR,
@@ -217,24 +217,22 @@ export class GaltonPhysics {
       kind: "funnel",
     });
 
-    // 3. Lower diagonal guide walls (strictly parallel to the peg pyramid!)
-    // Uniform clearance on every row 0..11 so zero beads ever pinch at the corners
-    // AND beads funnel cleanly back into the neck when flipped upside down.
+    // 3. Lower diagonal guide walls (strictly sealing the hourglass sides!)
     const topHalfSpan = BOARD.neckHalfWidth;
     const botHalfSpan = (BOARD.wallRight - BOARD.wallLeft) / 2;
     this.segments.push({
       x1: cx - topHalfSpan,
       y1: BOARD.neckBottomY,
-      x2: cx - botHalfSpan,
-      y2: BOARD.binTopY - 2,
+      x2: cx - botHalfSpan - 2,
+      y2: BOARD.binTopY + 1,
       r: wallR,
       kind: "baffle",
     });
     this.segments.push({
       x1: cx + topHalfSpan,
       y1: BOARD.neckBottomY,
-      x2: cx + botHalfSpan,
-      y2: BOARD.binTopY - 2,
+      x2: cx + botHalfSpan + 2,
+      y2: BOARD.binTopY + 1,
       r: wallR,
       kind: "baffle",
     });
@@ -262,41 +260,37 @@ export class GaltonPhysics {
 
     const beads = [];
     const r = BOARD.beadRadius;
-    const spacingX = r * 2.18;
-    const spacingY = r * 1.98;
+    const spacingX = r * 2.04;
+    const spacingY = r * 1.82;
     const cx = BOARD.width / 2;
 
-    // Pack beads cleanly inside the top reservoir above the funnel walls
+    // Pack beads cleanly & strictly ABOVE the upper funnel walls inside the top reservoir
     let placed = 0;
     const goldIndex = Math.floor(count * 0.35);
 
-    // Fill from bottom of upper chamber upwards, staying comfortably above funnel walls
-    for (let row = 0; row < 40 && placed < count; row++) {
-      const y = BOARD.neckTopY - 10 - row * spacingY;
-      if (y < BOARD.wallTop + r + 3) break;
+    for (let row = 0; row < 48 && placed < count; row++) {
+      const y = BOARD.neckTopY - 8 - row * spacingY;
+      if (y < BOARD.wallTop + r + 2) break;
 
-      // Compute allowed horizontal width at this y based on the funnel walls
       let minX = BOARD.wallLeft + r + 3;
       let maxX = BOARD.wallRight - r - 3;
-      if (y > BOARD.funnelWallStartY) {
-        const t = (y - BOARD.funnelWallStartY) / (BOARD.neckTopY - BOARD.funnelWallStartY);
+      if (y > BOARD.funnelWallStartY - 4) {
+        const t = Math.max(0, (y - BOARD.funnelWallStartY) / (BOARD.neckTopY - BOARD.funnelWallStartY));
         const wallOffset = t * (cx - BOARD.neckHalfWidth - BOARD.wallLeft);
-        minX = BOARD.wallLeft + wallOffset + r + 5;
-        maxX = BOARD.wallRight - wallOffset - r - 5;
+        minX = BOARD.wallLeft + wallOffset + r + 6;
+        maxX = BOARD.wallRight - wallOffset - r - 6;
       }
 
       const span = maxX - minX;
       if (span < spacingX) continue;
-      const cols = Math.floor(span / spacingX);
+      const cols = Math.floor(span / spacingX) + 1;
       const startX = cx - ((cols - 1) * spacingX) / 2 + (row % 2 === 0 ? 0 : spacingX * 0.25);
 
       for (let c = 0; c < cols && placed < count; c++) {
-        const jitterX = (Math.random() - 0.5) * 0.9;
-        const jitterY = (Math.random() - 0.5) * 0.7;
-        const bx = Math.max(minX, Math.min(maxX, startX + c * spacingX + jitterX));
+        const bx = Math.max(minX, Math.min(maxX, startX + c * spacingX + (Math.random() - 0.5) * 0.6));
         beads.push({
           x: bx,
-          y: y + jitterY,
+          y: y + (Math.random() - 0.5) * 0.5,
           vx: (Math.random() - 0.5) * 14,
           vy: (Math.random() - 0.5) * 8,
           isGold: placed === goldIndex,
@@ -305,10 +299,10 @@ export class GaltonPhysics {
       }
     }
 
-    // If very high count still needs more beads, pack near top ceiling
+    // Safe upper-chamber fallback (strictly above funnelWallStartY so NO bead ever spawns in side cavities)
     while (placed < count) {
-      const bx = BOARD.wallLeft + 14 + Math.random() * (BOARD.wallRight - BOARD.wallLeft - 28);
-      const by = BOARD.wallTop + 8 + Math.random() * 40;
+      const bx = BOARD.wallLeft + 10 + Math.random() * (BOARD.wallRight - BOARD.wallLeft - 20);
+      const by = BOARD.wallTop + r + 3 + Math.random() * Math.max(6, BOARD.funnelWallStartY - BOARD.wallTop - r * 2 - 8);
       beads.push({
         x: bx,
         y: by,
@@ -610,6 +604,12 @@ export class GaltonPhysics {
     const rightBound = BOARD.wallRight - r;
     const topBound = BOARD.wallTop + r;
     const bottomBound = BOARD.wallBottom - r;
+    const cxBoard = BOARD.width / 2;
+    const halfSpan = (BOARD.wallRight - BOARD.wallLeft) / 2;
+    const funnelRun = halfSpan - BOARD.neckHalfWidth;
+    const funnelRise = BOARD.neckTopY - BOARD.funnelWallStartY;
+    const baffleRise = BOARD.binTopY - BOARD.neckBottomY;
+    const padWall = r + 2.0;
 
     for (let i = 0; i < beads.length; i++) {
       const b = beads[i];
@@ -632,6 +632,30 @@ export class GaltonPhysics {
           if (b.vy > 60) this.frameImpactEnergy += (b.vy - 60) * 0.008;
           b.vy = -b.vy * 0.22;
           b.vx *= 0.92;
+        }
+      }
+
+      // Solid hourglass side-wedge exclusion:
+      // Guarantees NO bead can ever enter or get trapped in the left/right triangular acrylic side cavities!
+      if (b.y > BOARD.funnelWallStartY && b.y < BOARD.binTopY) {
+        let allowedHalf;
+        if (b.y <= BOARD.neckTopY) {
+          const t = (b.y - BOARD.funnelWallStartY) / funnelRise;
+          allowedHalf = halfSpan - t * funnelRun - padWall;
+        } else if (b.y <= BOARD.neckBottomY) {
+          allowedHalf = BOARD.neckHalfWidth - padWall;
+        } else {
+          const t = (b.y - BOARD.neckBottomY) / baffleRise;
+          allowedHalf = BOARD.neckHalfWidth + t * funnelRun - padWall;
+        }
+        const minAllowedX = cxBoard - Math.max(0, allowedHalf);
+        const maxAllowedX = cxBoard + Math.max(0, allowedHalf);
+        if (b.x < minAllowedX) {
+          b.x = minAllowedX;
+          if (b.vx < 0) b.vx = -b.vx * 0.2;
+        } else if (b.x > maxAllowedX) {
+          b.x = maxAllowedX;
+          if (b.vx > 0) b.vx = -b.vx * 0.2;
         }
       }
 
