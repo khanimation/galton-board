@@ -8,7 +8,7 @@ const MAX_STORED_TRIALS = 150;
 
 // Calibrated theoretical 13-bin discrete Gaussian/Binomial target probabilities
 // Matching 12 rows of pegs (mean = bin 6, sigma ≈ 1.92 bins for physical 2D hex lattice)
-export function getTheoreticalBinProbs(binCount = 13, sigmaBins = 1.92) {
+export function getTheoreticalBinProbs(binCount = 13, sigmaBins = 1.7) {
   const center = (binCount - 1) / 2;
   const raw = [];
   let sum = 0;

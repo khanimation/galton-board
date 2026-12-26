@@ -53,7 +53,7 @@ const resetBtn = document.getElementById("resetBtn");
 const segBtns = Array.from(document.querySelectorAll(".seg-btn"));
 
 // Core subsystems
-const physics = new GaltonPhysics(520);
+const physics = new GaltonPhysics(600);
 const renderer = new GaltonRenderer(boardCanvas);
 const audio = new BeadAudio();
 const history = new DistributionHistory(BOARD.binCount);

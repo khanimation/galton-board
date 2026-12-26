@@ -19,7 +19,7 @@ export const BOARD = {
   pegStartY: 174,
   pegRadius: 7.45, // Pointy-top hexagons with clean, jam-free channels both upright & inverted
 
-  neckHalfWidth: 9.0, // ~14.0 clear throat (~2.6 bead diameters) — zero arching!
+  neckHalfWidth: 10.2, // ~16.4 clear throat (~3.0 bead diameters) — zero bridging with incompressible PBD!
   neckTopY: 140,
   neckBottomY: 150,
   funnelWallStartY: 50,
@@ -337,16 +337,16 @@ export class GaltonPhysics {
 
   step(dt) {
     const clampedDt = Math.min(dt, 1 / 45);
-    const substeps = 6;
+    const substeps = 8;
     const h = clampedDt / substeps;
+    const invH = 1 / h;
 
     this.frameImpactEnergy = 0;
     this.framePegHits = 0;
 
     // Gentle air drag + lateral velocity damping inside peg zone perpendicular to gravity
-    // (models narrow acrylic sandwich damping runaway lateral skimming while keeping fall brisk at any angle!)
-    const drag = Math.pow(0.992, h * 60);
-    const perpPegDrag = Math.pow(0.86, h * 60);
+    const drag = Math.pow(0.994, h * 60);
+    const perpPegDrag = Math.pow(0.793, h * 60);
     const gLen = Math.hypot(this.gx, this.gy);
     const ugx = gLen > 1 ? this.gx / gLen : 0;
     const ugy = gLen > 1 ? this.gy / gLen : 1;
@@ -360,22 +360,30 @@ export class GaltonPhysics {
 
     const beads = this.beads;
     const n = beads.length;
-    const r = BOARD.beadRadius;
-    const maxSpeed = 680;
+    const maxSpeed = 620;
     const maxSpeedSq = maxSpeed * maxSpeed;
 
+    // Ensure scratch arrays for PBD previous positions exist
+    if (!this._prevX || this._prevX.length < n) {
+      this._prevX = new Float32Array(n + 64);
+      this._prevY = new Float32Array(n + 64);
+    }
+    const prevX = this._prevX;
+    const prevY = this._prevY;
+
     for (let s = 0; s < substeps; s++) {
-      // 1. Integrate velocity & position
+      // 1. Predict positions (Position-Based Dynamics)
       for (let i = 0; i < n; i++) {
         const b = beads[i];
+        prevX[i] = b.x;
+        prevY[i] = b.y;
+
         b.vx = (b.vx + ax * h) * drag;
         b.vy = (b.vy + ay * h) * drag;
 
-        // Inside peg lattice, damp excess velocity perpendicular to gravity so each row is a clean 50/50 split
         if (gLen > 200 && b.y > BOARD.neckBottomY + 4 && b.y < BOARD.binTopY - 4) {
           const vPerp = b.vx * pxDir + b.vy * pyDir;
-          const damped = vPerp * perpPegDrag;
-          const delta = damped - vPerp;
+          const delta = vPerp * perpPegDrag - vPerp;
           b.vx += delta * pxDir;
           b.vy += delta * pyDir;
         }
@@ -391,30 +399,35 @@ export class GaltonPhysics {
         b.y += b.vy * h;
       }
 
-      // 2. Bead-to-bead collisions via spatial hash (3 iterations for rigid incompressible stacks)
-      this._solveBeadCollisions(3);
-
-      // 3. Bead-to-hex-peg collisions
+      // 2. Solve positional constraints (incompressible steel ball stacking!)
+      this._solveBeadCollisions(4);
       this._solvePegCollisions();
-
-      // 4. Bead-to-wall & segment collisions
       this._solveWallCollisions();
+
+      // 3. Derive PBD velocities from constrained positions + apply peg-bounce kicks
+      for (let i = 0; i < n; i++) {
+        const b = beads[i];
+        const nvx = (b.x - prevX[i]) * invH;
+        const nvy = (b.y - prevY[i]) * invH;
+        // Blend cleanly with any explicit stochastic apex kicks stored during peg collision
+        b.vx = nvx + (b._kickX || 0);
+        b.vy = nvy + (b._kickY || 0);
+        b._kickX = 0;
+        b._kickY = 0;
+      }
     }
 
-    // Gentle settle damping for nearly stationary beads inside bins or reservoir,
-    // plus tiny anti-arch nudge for beads stalled inside the funnel throat or peg maze
-    const gravMagSq = this.gx * this.gx + this.gy * this.gy;
-    const hasGravity = gravMagSq > 40000;
+    // Gentle settle damping for calm beads + anti-arch guard strictly in the throat/peg zone
+    const hasGravity = gLen > 200;
     for (let i = 0; i < n; i++) {
       const b = beads[i];
       const spdSq = b.vx * b.vx + b.vy * b.vy;
-      if (hasGravity && b.y > BOARD.neckTopY - 26 && b.y < BOARD.binTopY - 4 && spdSq < 36) {
-        // Break symmetric 2-bead granular arches cleanly in throat & peg lattice
-        b.vx += (Math.random() - 0.5) * 28;
-        b.vy += (this.gy >= 0 ? 1 : -1) * 14;
-      } else if (spdSq < 18) {
-        b.vx *= 0.86;
-        b.vy *= 0.86;
+      if (hasGravity && b.y > BOARD.neckTopY - 22 && b.y < BOARD.binTopY - 4 && spdSq < 36) {
+        b.vx += (Math.random() - 0.5) * 30;
+        b.vy += (this.gy >= 0 ? 1 : -1) * 16;
+      } else if (spdSq < 10) {
+        b.vx *= 0.78;
+        b.vy *= 0.78;
       }
     }
 
@@ -433,7 +446,6 @@ export class GaltonPhysics {
     const head = this.head;
     const next = this.next;
 
-    // Build spatial hash once per substep
     head.fill(-1);
     for (let i = 0; i < n; i++) {
       const b = beads[i];
@@ -448,8 +460,8 @@ export class GaltonPhysics {
       head[cell] = i;
     }
 
-    const restitution = 0.24;
-    const posBias = 0.80;
+    // High stiffness (0.94) makes stacked steel beads genuinely incompressible!
+    const posBias = 0.94;
 
     for (let iter = 0; iter < iterations; iter++) {
       for (let i = 0; i < n; i++) {
@@ -495,32 +507,12 @@ export class GaltonPhysics {
                   b.x += nx * overlap;
                   b.y += ny * overlap;
 
-                  // Velocity impulse (only on first iteration to avoid over-damping)
                   if (iter === 0) {
                     const rvx = b.vx - a.vx;
                     const rvy = b.vy - a.vy;
                     const vn = rvx * nx + rvy * ny;
-                    if (vn < 0) {
-                      const e = vn < -45 ? restitution : 0.05;
-                      const imp = -(1 + e) * vn * 0.5;
-                      a.vx -= imp * nx;
-                      a.vy -= imp * ny;
-                      b.vx += imp * nx;
-                      b.vy += imp * ny;
-
-                      // Subtle bead-bead friction
-                      const tx = -ny;
-                      const ty = nx;
-                      const vt = rvx * tx + rvy * ty;
-                      const fric = vt * 0.04;
-                      a.vx += fric * tx;
-                      a.vy += fric * ty;
-                      b.vx -= fric * tx;
-                      b.vy -= fric * ty;
-
-                      if (-vn > 55) {
-                        this.frameImpactEnergy += (-vn - 55) * 0.004;
-                      }
+                    if (-vn > 55) {
+                      this.frameImpactEnergy += (-vn - 55) * 0.004;
                     }
                   }
                 }
@@ -543,19 +535,15 @@ export class GaltonPhysics {
     const minY = BOARD.pegStartY - broadR - 4;
     const maxY = BOARD.pegStartY + (BOARD.rows - 1) * BOARD.pegDy + broadR + 4;
 
-    const restitution = 0.18;
-
     for (let i = 0; i < beads.length; i++) {
       const b = beads[i];
       if (b.y < minY || b.y > maxY) continue;
 
-      // Narrow row band check (at most 2 rows)
       const approxRow = Math.round((b.y - BOARD.pegStartY) / BOARD.pegDy);
       const rStart = Math.max(0, approxRow - 1);
       const rEnd = Math.min(BOARD.rows - 1, approxRow + 1);
 
       for (let row = rStart; row <= rEnd; row++) {
-        // First peg index in this row = row * (row + 1) / 2
         const firstIdx = (row * (row + 1)) >> 1;
         for (let col = 0; col <= row; col++) {
           const p = pegs[firstIdx + col];
@@ -570,21 +558,17 @@ export class GaltonPhysics {
             b.y += ny * pen;
 
             const vn = b.vx * nx + b.vy * ny;
-            if (vn < 0) {
-              const e = vn < -30 ? restitution : 0.08;
-              b.vx -= (1 + e) * vn * nx;
-              b.vy -= (1 + e) * vn * ny;
-
-              // Symmetrical apex split + lateral momentum reset on real peg impacts (not gentle sliding!)
-              if (Math.abs(nx) < 0.24) {
-                const kick = (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 14);
-                b.vx = b.vx * 0.25 + kick;
-              } else if (vn < -22) {
-                // Only damp lateral bounce velocity on actual impacts so sliding off hex faces stays brisk
-                b.vx *= 0.48;
-                b.vx += (Math.random() - 0.5) * 14;
+            if (vn < -18) {
+              // Crisp steel-on-acrylic micro-bounce + symmetrical 50/50 apex split
+              const bounce = -vn * 0.14;
+              b._kickX = (b._kickX || 0) + bounce * nx;
+              b._kickY = (b._kickY || 0) + bounce * ny;
+              if (Math.abs(nx) < 0.22) {
+                const kick = (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 10);
+                b._kickX += kick;
+              } else {
+                b._kickX += (Math.random() - 0.5) * 6;
               }
-
               if (-vn > 35) {
                 this.framePegHits++;
                 this.frameImpactEnergy += (-vn - 35) * 0.015;
