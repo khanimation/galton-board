@@ -1,0 +1,10 @@
+{
+  "name": "Galton Board",
+  "short_name": "Galton Board",
+  "description": "Interactive acrylic Galton Board probability demonstrator you can turn upside down with your phone.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#E8E4DC",
+  "theme_color": "#D4941A"
+}
